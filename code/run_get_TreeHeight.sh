@@ -1,7 +1,9 @@
-#!usr/bin/env bash
+#!/usr/bin/env bash
+
 set -e
 
-# Run from the project root, regardless of where the command is launched. 
+# Move to the repository root regardless of launch location.
 cd "$(dirname "$0")/.."
 
 Rscript code/get_TreeHeight.R data/trees.csv
+
