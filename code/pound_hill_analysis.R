@@ -1,11 +1,19 @@
+#!/usr/bin/env Rscript
 
 # ============================================================
-# Pound Hill plant data analysis
-# Data wrangling: dplyr and tidyr
-# Visualisation: ggplot2
+# Assignment 3: Pound Hill plant species richness
+#
+# Question:
+# How does mean plant species richness per quadrat vary
+# among March, May and October cultivation treatments?
+#
+# Richness = number of species with Count > 0
+# Abundance = total number of individuals counted
 #
 # Run from the project root:
 # Rscript code/pound_hill_analysis.R
+#
+# Required packages: dplyr, tidyr, ggplot2
 # ============================================================
 
 
@@ -16,17 +24,28 @@ library(tidyr)
 library(ggplot2)
 
 
-# 2. Set up output directory ----------------------------------
+# 2. Set up paths ---------------------------------------------
 
-if (!dir.exists("results")) {
-  dir.create("results", recursive = TRUE)
+data_path <- "data/pound_hill_data.csv"
+metadata_path <- "data/pound_hill_meta_data.csv"
+output_dir <- "results"
+
+if (!file.exists(data_path)) {
+  stop("Missing input file: ", data_path, call. = FALSE)
+}
+
+if (!file.exists(metadata_path)) {
+  stop("Missing metadata file: ", metadata_path, call. = FALSE)
 }
 
 
 # 3. Import raw data and metadata ------------------------------
 
+# The supplied plant data have no conventional header row.
+# Read all fields as character to preserve blank count cells.
+
 raw_data <- read.csv(
-  "data/pound_hill_data.csv",
+  data_path,
   header = FALSE,
   stringsAsFactors = FALSE,
   check.names = FALSE,
@@ -35,14 +54,14 @@ raw_data <- read.csv(
 )
 
 metadata <- read.csv(
-  "data/pound_hill_meta_data.csv",
+  metadata_path,
   sep = ";",
   header = TRUE,
   stringsAsFactors = FALSE,
   colClasses = "character"
 )
 
-cat("RAW DATA DIMENSIONS\n")
+cat("\nRAW DATA DIMENSIONS\n")
 print(dim(raw_data))
 
 cat("\nRAW DATA COLUMN TYPES\n")
@@ -54,9 +73,6 @@ print(head(raw_data))
 cat("\nMETADATA DIMENSIONS\n")
 print(dim(metadata))
 
-cat("\nMETADATA COLUMN TYPES\n")
-str(metadata)
-
 cat("\nFIRST SIX ROWS OF METADATA\n")
 print(head(metadata))
 
@@ -64,27 +80,37 @@ cat("\nFULL METADATA\n")
 print(metadata)
 
 
-# 4. Transpose and clean the data ------------------------------
+# 4. Transpose and prepare the data ----------------------------
 
-# The raw data has no header row.
+# The supplied table is arranged with variables as rows.
 # Transpose it so that each row represents a quadrat.
+
 transposed_data <- as.data.frame(
   t(as.matrix(raw_data)),
   stringsAsFactors = FALSE
 )
 
-# The first row contains the column names.
+# The first transposed row contains the variable names.
 column_names <- as.character(
   unlist(transposed_data[1, ], use.names = FALSE)
 )
 
+if (anyNA(column_names) ||
+    any(trimws(column_names) == "") ||
+    anyDuplicated(column_names) > 0) {
+  stop(
+    "Missing or duplicate variable names after transposition.",
+    call. = FALSE
+  )
+}
+
 names(transposed_data) <- column_names
 
-# Remove the row containing the column names.
-MyWrangledData <- transposed_data[-1, , drop = FALSE]
-rownames(MyWrangledData) <- NULL
+# Remove the row used as column names.
+wide_data <- transposed_data[-1, , drop = FALSE]
+rownames(wide_data) <- NULL
 
-# Identify the sampling-unit columns.
+# Together, these four columns identify a quadrat.
 id_columns <- c(
   "Cultivation",
   "Block",
@@ -92,18 +118,22 @@ id_columns <- c(
   "Quadrat"
 )
 
-if (!all(id_columns %in% names(MyWrangledData))) {
+missing_columns <- setdiff(id_columns, names(wide_data))
+
+if (length(missing_columns) > 0) {
   stop(
-    "Expected identifier columns were not found. ",
-    "Check the raw data and its first row."
+    "Missing identifier columns: ",
+    paste(missing_columns, collapse = ", "),
+    call. = FALSE
   )
 }
 
-# Remaining columns contain species counts.
-species_columns <- setdiff(
-  names(MyWrangledData),
-  id_columns
-)
+# All other columns represent plant species.
+species_columns <- setdiff(names(wide_data), id_columns)
+
+if (length(species_columns) == 0) {
+  stop("No species-count columns were found.", call. = FALSE)
+}
 
 cat("\nNUMBER OF SPECIES COLUMNS\n")
 print(length(species_columns))
@@ -111,17 +141,17 @@ print(length(species_columns))
 
 # 5. Handle blank species counts -------------------------------
 
-# For this particular Pound Hill dataset, the practical treats
-# blank species-count cells as observed absences. This justifies
-# replacing blanks with zero for these data.
+# For the supplied Pound Hill dataset, blank species-count
+# cells are treated as observed absences, following the
+# dataset-specific interpretation in the practical.
 #
-# This is a dataset-specific decision, not a general rule:
-# in another dataset, a blank could mean missing information.
+# This is not a general rule: in other ecological datasets,
+# blank cells may indicate genuinely missing observations.
 #
-# Only species-count columns are changed; identifiers are kept.
+# Only species-count columns are modified.
 
-MyWrangledData[species_columns] <- lapply(
-  MyWrangledData[species_columns],
+wide_data[species_columns] <- lapply(
+  wide_data[species_columns],
   function(x) {
     x <- trimws(as.character(x))
     x[is.na(x) | x == ""] <- "0"
@@ -132,112 +162,135 @@ MyWrangledData[species_columns] <- lapply(
 
 # 6. Reshape from wide to long format --------------------------
 
-MyWrangledData <- MyWrangledData %>%
+long_data <- wide_data %>%
   pivot_longer(
     cols = all_of(species_columns),
     names_to = "Species",
     values_to = "Count"
   ) %>%
   mutate(
-    Cultivation = trimws(Cultivation),
-    Block = trimws(Block),
-    Plot = trimws(Plot),
-    Quadrat = trimws(Quadrat),
+    across(all_of(id_columns), ~ trimws(as.character(.x))),
     Species = trimws(Species)
   )
 
 cat("\nLONG-FORMAT DIMENSIONS\n")
-print(dim(MyWrangledData))
+print(dim(long_data))
 
 cat("\nFIRST SIX ROWS OF LONG-FORMAT DATA\n")
-print(head(MyWrangledData))
-
-cat("\nCOLUMN TYPES AFTER RESHAPING\n")
-str(MyWrangledData)
+print(head(long_data))
 
 
 # 7. Validate the transformed data -----------------------------
 
-# Convert counts to numeric.
-MyWrangledData$Count <- suppressWarnings(
-  as.numeric(MyWrangledData$Count)
+# Convert counts to numeric only after blank replacement.
+# Non-numeric entries must not be silently interpreted as zero.
+
+long_data$Count <- suppressWarnings(
+  as.numeric(long_data$Count)
 )
 
-if (anyNA(MyWrangledData$Count) ||
-    any(!is.finite(MyWrangledData$Count))) {
-  stop("Counts contain missing or non-numeric values.")
+if (anyNA(long_data$Count) ||
+    any(!is.finite(long_data$Count))) {
+  stop(
+    "Species counts contain missing, non-numeric or non-finite values.",
+    call. = FALSE
+  )
 }
 
-if (any(MyWrangledData$Count < 0)) {
-  stop("Negative species counts were found.")
+if (any(long_data$Count < 0)) {
+  stop("Negative species counts were found.", call. = FALSE)
 }
 
-if (any(MyWrangledData$Count != floor(MyWrangledData$Count))) {
-  stop("Species counts should be whole numbers.")
+if (any(long_data$Count != floor(long_data$Count))) {
+  stop("Species counts must be whole numbers.", call. = FALSE)
 }
 
-MyWrangledData$Count <- as.integer(MyWrangledData$Count)
-
-if (anyNA(MyWrangledData[id_columns]) ||
+if (anyNA(long_data[id_columns]) ||
     any(vapply(
-      MyWrangledData[id_columns],
-      function(x) any(trimws(x) == ""),
+      long_data[id_columns],
+      function(x) any(x == ""),
       logical(1)
     ))) {
-  stop("Missing or blank sampling identifiers were found.")
+  stop("Missing or blank quadrat identifiers.", call. = FALSE)
 }
 
-# Check cultivation labels.
-expected_treatments <- c("october", "may", "march")
-
-if (!all(unique(MyWrangledData$Cultivation) %in%
-         expected_treatments)) {
-  stop("Unexpected cultivation treatment labels were found.")
+if (anyNA(long_data$Species) ||
+    any(long_data$Species == "")) {
+  stop("Missing species names were found.", call. = FALSE)
 }
 
-# Count distinct species.
-number_species <- n_distinct(MyWrangledData$Species)
+# Check treatment names before converting to a factor.
+expected_treatments <- c("march", "may", "october")
 
-# A quadrat is identified by all four labels together.
-number_quadrats <- MyWrangledData %>%
-  distinct(Cultivation, Block, Plot, Quadrat) %>%
+observed_treatments <- unique(long_data$Cultivation)
+
+if (!setequal(observed_treatments, expected_treatments)) {
+  stop(
+    "Unexpected or missing cultivation treatments: ",
+    paste(observed_treatments, collapse = ", "),
+    call. = FALSE
+  )
+}
+
+# A quadrat is not uniquely identified by "Q1" alone.
+# Cultivation, Block, Plot and Quadrat are all required.
+
+number_species <- n_distinct(long_data$Species)
+
+number_quadrats <- long_data %>%
+  distinct(across(all_of(id_columns))) %>%
   nrow()
 
-# A plot is identified by cultivation, block, and plot together.
-number_plots <- MyWrangledData %>%
+number_plots <- long_data %>%
   distinct(Cultivation, Block, Plot) %>%
   nrow()
 
 cat("\nDATA VALIDATION RESULTS\n")
-cat("------------------------------\n")
-cat("Counts are numeric and non-negative: PASS\n")
+cat("--------------------------------\n")
+cat("Numeric and non-negative counts: PASS\n")
 cat("Number of species:", number_species, "\n")
 cat("Number of quadrats:", number_quadrats, "\n")
 cat("Number of plots:", number_plots, "\n")
 
-# Inspect the number of quadrats per plot.
-quadrats_per_plot <- MyWrangledData %>%
-  distinct(Cultivation, Block, Plot, Quadrat) %>%
-  count(Cultivation, Block, Plot, name = "NumberOfQuadrats")
+if (number_plots != 12) {
+  stop(
+    "Expected 12 plots, but found ", number_plots,
+    call. = FALSE
+  )
+}
+
+# Check that each quadrat has one count for every species.
+quadrat_completeness <- long_data %>%
+  count(
+    Cultivation, Block, Plot, Quadrat,
+    name = "NumberOfSpeciesRecords"
+  )
+
+if (any(
+  quadrat_completeness$NumberOfSpeciesRecords != number_species
+)) {
+  stop(
+    "Some quadrats have missing or duplicated species records.",
+    call. = FALSE
+  )
+}
+
+quadrats_per_plot <- quadrat_completeness %>%
+  count(
+    Cultivation, Block, Plot,
+    name = "NumberOfQuadrats"
+  )
 
 cat("\nQUADRATS PER PLOT\n")
 print(quadrats_per_plot, n = Inf)
 
-# The practical expects 12 plots.
-if (number_plots != 12) {
-  stop(
-    "Expected 12 plots but found ", number_plots,
-    ". Check the data before continuing."
-  )
-}
 
+# 8. Calculate quadrat richness and abundance ------------------
 
-# 8. Calculate richness and abundance per quadrat --------------
+# Richness counts species present, not individuals.
+# Abundance sums all individual plant counts.
 
-# Richness = number of species with a count greater than zero.
-# Abundance = sum of the counts of all species.
-
-quadrat_summary <- MyWrangledData %>%
+quadrat_summary <- long_data %>%
   group_by(Cultivation, Block, Plot, Quadrat) %>%
   summarise(
     Richness = sum(Count > 0),
@@ -245,14 +298,17 @@ quadrat_summary <- MyWrangledData %>%
     .groups = "drop"
   )
 
-cat("\nFIRST SIX QUADRAT-LEVEL SUMMARIES\n")
+stopifnot(nrow(quadrat_summary) == number_quadrats)
+
+cat("\nFIRST SIX QUADRAT SUMMARIES\n")
 print(head(quadrat_summary))
 
 
-# 9. Calculate plot-level mean richness and abundance ----------
+# 9. Calculate plot-level means --------------------------------
 
-# Each plot appears once. Its response is averaged across the
-# quadrats observed in that plot.
+# Plots are the treatment-level replicates.
+# First summarise quadrats within plots so that plots with
+# more sampled quadrats do not dominate the comparison.
 
 plot_summary <- quadrat_summary %>%
   group_by(Cultivation, Block, Plot) %>%
@@ -270,46 +326,141 @@ plot_summary <- quadrat_summary %>%
   ) %>%
   arrange(Cultivation, Block, Plot)
 
-# Verify one row per plot and exactly 12 plot-level records.
+if (nrow(plot_summary) != 12) {
+  stop(
+    "Plot-level summary must contain exactly 12 rows.",
+    call. = FALSE
+  )
+}
+
 if (anyDuplicated(
   plot_summary[c("Cultivation", "Block", "Plot")]
 ) > 0) {
-  stop("Duplicate plots found in the plot-level summary.")
-}
-
-if (nrow(plot_summary) != 12) {
-  stop("The plot-level summary does not contain 12 plots.")
+  stop("Duplicate plots in plot summary.", call. = FALSE)
 }
 
 cat("\nPLOT-LEVEL SUMMARY\n")
 print(plot_summary, n = Inf)
 
 
-# 10. Save the summary tables ---------------------------------
+# 10. Independently check one plot mean ------------------------
 
-# Required richness table.
+# Select the first plot and retrieve its quadrat-level values.
+# Compare the arithmetic mean with the stored plot mean.
+
+first_plot <- plot_summary[1, ]
+
+checked_quadrats <- quadrat_summary %>%
+  filter(
+    Cultivation == as.character(first_plot$Cultivation),
+    Block == first_plot$Block,
+    Plot == first_plot$Plot
+  )
+
+richness_values <- checked_quadrats$Richness
+abundance_values <- checked_quadrats$Abundance
+
+expected_richness <- sum(richness_values) /
+  length(richness_values)
+
+expected_abundance <- sum(abundance_values) /
+  length(abundance_values)
+
+stopifnot(isTRUE(all.equal(
+  expected_richness,
+  first_plot$MeanRichness
+)))
+
+stopifnot(isTRUE(all.equal(
+  expected_abundance,
+  first_plot$MeanAbundance
+)))
+
+cat("\nINDEPENDENT PLOT-LEVEL CHECK\n")
+cat("--------------------------------\n")
+cat("Cultivation:", as.character(first_plot$Cultivation), "\n")
+cat("Block:", first_plot$Block, "\n")
+cat("Plot:", first_plot$Plot, "\n")
+cat("Quadrat richness values:", richness_values, "\n")
+cat("Independent mean richness:", expected_richness, "\n")
+cat("Stored mean richness:", first_plot$MeanRichness, "\n")
+cat("Quadrat abundance values:", abundance_values, "\n")
+cat("Independent mean abundance:", expected_abundance, "\n")
+cat("Stored mean abundance:", first_plot$MeanAbundance, "\n")
+cat("PASS: Both plot means match independent calculations.\n")
+
+
+# 11. Summarise treatment-level patterns -----------------------
+
+# Descriptive statistics use the plot means, not pooled
+# individual quadrats.
+
+treatment_summary <- plot_summary %>%
+  group_by(Cultivation) %>%
+  summarise(
+    NumberOfPlots = n(),
+    MedianRichness = median(MeanRichness),
+    SDRichness = sd(MeanRichness),
+    MinRichness = min(MeanRichness),
+    MaxRichness = max(MeanRichness),
+    MedianAbundance = median(MeanAbundance),
+    SDAbundance = sd(MeanAbundance),
+    MinAbundance = min(MeanAbundance),
+    MaxAbundance = max(MeanAbundance),
+    .groups = "drop"
+  )
+
+cat("\nTREATMENT COMPARISON\n")
+print(treatment_summary, n = Inf)
+
+
+# 12. Create output directory and save tables ------------------
+
+dir.create(
+  output_dir,
+  showWarnings = FALSE,
+  recursive = TRUE
+)
+
+richness_output <- file.path(
+  output_dir, "pound_hill_plot_richness.csv"
+)
+
+abundance_output <- file.path(
+  output_dir, "pound_hill_plot_abundance.csv"
+)
+
+treatment_output <- file.path(
+  output_dir, "pound_hill_treatment_summary.csv"
+)
+
 write.csv(
   plot_summary %>%
     select(Cultivation, Block, Plot, MeanRichness),
-  "results/pound_hill_plot_richness.csv",
+  richness_output,
   row.names = FALSE
 )
 
-# Additional abundance table requested by the practical.
 write.csv(
   plot_summary %>%
     select(Cultivation, Block, Plot, MeanAbundance),
-  "results/pound_hill_plot_abundance.csv",
+  abundance_output,
+  row.names = FALSE
+)
+
+write.csv(
+  treatment_summary,
+  treatment_output,
   row.names = FALSE
 )
 
 
-# 11. Define a consistent botanical visual style ---------------
+# 13. Define botanical plot style ------------------------------
 
 plant_colours <- c(
-  "october" = "#52796F",  # Sage green
-  "may"     = "#D08C60",  # Terracotta
-  "march"   = "#7B8FA1"   # Muted slate blue
+  "march" = "#7B8FA1",
+  "may" = "#D08C60",
+  "october" = "#52796F"
 )
 
 theme_plant <- function() {
@@ -332,14 +483,12 @@ theme_plant <- function() {
         size = 12,
         face = "bold",
         colour = "#344E41",
-        hjust = 0.5,
         margin = margin(t = 12)
       ),
       axis.title.y = element_text(
         size = 12,
         face = "bold",
         colour = "#344E41",
-        hjust = 0.5,
         margin = margin(r = 12)
       ),
       axis.text = element_text(
@@ -365,7 +514,10 @@ theme_plant <- function() {
 }
 
 
-# 12. Plot species richness ------------------------------------
+# 14. Create richness figure -----------------------------------
+
+# Each point represents one plot, not one quadrat.
+# The boxplots summarise the plot-level distributions.
 
 p_richness <- ggplot(
   plot_summary,
@@ -403,10 +555,8 @@ p_richness <- ggplot(
   ) +
   theme_plant()
 
-print(p_richness)
-
 ggsave(
-  "results/pound_hill_plot_richness.pdf",
+  file.path(output_dir, "pound_hill_plot_richness.pdf"),
   plot = p_richness,
   width = 8,
   height = 6,
@@ -414,7 +564,7 @@ ggsave(
 )
 
 
-# 13. Plot total plant abundance -------------------------------
+# 15. Create abundance figure ----------------------------------
 
 p_abundance <- ggplot(
   plot_summary,
@@ -452,10 +602,8 @@ p_abundance <- ggplot(
   ) +
   theme_plant()
 
-print(p_abundance)
-
 ggsave(
-  "results/pound_hill_plot_abundance.pdf",
+  file.path(output_dir, "pound_hill_plot_abundance.pdf"),
   plot = p_abundance,
   width = 8,
   height = 6,
@@ -463,61 +611,103 @@ ggsave(
 )
 
 
-# 14. Compare treatment patterns -------------------------------
+# 16. Interpret the results ------------------------------------
 
-treatment_summary <- plot_summary %>%
-  group_by(Cultivation) %>%
-  summarise(
-    NumberOfPlots = n(),
-    MedianRichness = median(MeanRichness),
-    SDRichness = sd(MeanRichness),
-    MinRichness = min(MeanRichness),
-    MaxRichness = max(MeanRichness),
-    MedianAbundance = median(MeanAbundance),
-    SDAbundance = sd(MeanAbundance),
-    MinAbundance = min(MeanAbundance),
-    MaxAbundance = max(MeanAbundance),
-    .groups = "drop"
+# Identify the treatment with the highest median plot richness.
+# These descriptions are generated from the observed values,
+# rather than assuming the outcome before running the analysis.
+
+highest_richness <- treatment_summary %>%
+  arrange(desc(MedianRichness)) %>%
+  slice(1)
+
+highest_abundance <- treatment_summary %>%
+  arrange(desc(MedianAbundance)) %>%
+  slice(1)
+
+most_variable_richness <- treatment_summary %>%
+  arrange(desc(SDRichness)) %>%
+  slice(1)
+
+cat("\nECOLOGICAL INTERPRETATION\n")
+cat("--------------------------------\n")
+
+cat(
+  "Highest median plot-level richness:",
+  as.character(highest_richness$Cultivation),
+  "(median =", highest_richness$MedianRichness, ").\n"
+)
+
+cat(
+  "Greatest variation in plot-level richness:",
+  as.character(most_variable_richness$Cultivation),
+  "(SD =", round(most_variable_richness$SDRichness, 2), ").\n"
+)
+
+cat(
+  "Highest median plot-level abundance:",
+  as.character(highest_abundance$Cultivation),
+  "(median =", highest_abundance$MedianAbundance, ").\n"
+)
+
+if (as.character(highest_richness$Cultivation) !=
+    as.character(highest_abundance$Cultivation)) {
+  cat(
+    "The treatment with the highest median richness differs ",
+    "from the treatment with the highest median abundance.\n",
+    sep = ""
   )
+} else {
+  cat(
+    "The same treatment has the highest median richness ",
+    "and abundance, although these measure different ",
+    "ecological properties.\n",
+    sep = ""
+  )
+}
 
-cat("\nTREATMENT COMPARISON\n")
-print(treatment_summary, n = Inf)
-
-write.csv(
-  treatment_summary,
-  "results/pound_hill_treatment_summary.csv",
-  row.names = FALSE
+cat(
+  "These descriptive patterns do not establish that ",
+  "cultivation timing caused the differences. ",
+  "Treatment allocation, randomisation, blocking and ",
+  "appropriate statistical analysis would be needed ",
+  "to assess a causal treatment effect.\n",
+  sep = ""
 )
 
 
-# 15. Interpretation -------------------------------------------
+# 17. Final checks and completion message ---------------------
+
+expected_outputs <- c(
+  richness_output,
+  abundance_output,
+  treatment_output,
+  file.path(output_dir, "pound_hill_plot_richness.pdf"),
+  file.path(output_dir, "pound_hill_plot_abundance.pdf")
+)
+
+if (!all(file.exists(expected_outputs))) {
+  stop("One or more expected output files were not created.")
+}
+
+cat("\nANALYSIS COMPLETED SUCCESSFULLY\n")
+cat("--------------------------------\n")
+cat("Saved outputs:\n")
+cat(paste0("- ", expected_outputs, collapse = "\n"), "\n")
+
+
+# Interpretation:
+# May cultivation had the highest median plot-level mean species
+# richness (9.80 species per quadrat), compared with March (7.45)
+# and October (6.90); variation among plots was similar across
+# treatments, with richness SDs ranging from 1.77 to 1.84.
 #
-# Richness: after inspecting the figure, identify the treatment
-# with the highest typical plot-level mean richness and describe
-# how variable the plots are within each treatment.
+# October cultivation had the highest median plot-level mean
+# abundance (178.00 individuals per quadrat), compared with May
+# (143.47) and March (133.58), demonstrating that higher plant
+# abundance does not necessarily correspond to higher richness.
 #
-# Abundance: compare its pattern with richness. Abundance measures
-# the number of individuals, whereas richness measures the number
-# of species present. A treatment may have many individuals but
-# relatively few species if a small number of species dominate.
-#
-# Neither figure alone proves that cultivation timing caused
-# the observed differences. We would need details of treatment
-# allocation, randomisation, replication, and blocking, as well
-# as an appropriate statistical analysis of the experimental
-# design, to assess evidence for a treatment effect.
-
-
-# 16. Completion message ---------------------------------------
-
-cat("\nAnalysis completed successfully.\n")
-cat("Saved results in the results/ directory:\n")
-cat("- pound_hill_plot_richness.csv\n")
-cat("- pound_hill_plot_abundance.csv\n")
-cat("- pound_hill_treatment_summary.csv\n")
-cat("- pound_hill_plot_richness.pdf\n")
-cat("- pound_hill_plot_abundance.pdf\n")
-
-# ============================================================
-# End of analysis
-# ============================================================
+# These descriptive differences do not establish that cultivation
+# timing caused the observed patterns; information on treatment
+# allocation, randomisation and blocking, together with appropriate
+# statistical analysis, would be needed to evaluate causal effects.
