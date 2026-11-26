@@ -1,23 +1,34 @@
-#1 wc -l ../CMEECourseWork/data *.fasta
-# wc -1 counts newline (\n) characters, so the output is the number of newline-terminated lines and not necessarily the number of lines shown then the file is displayed. 
-#Since the final line of two numbered FASTA files does not end with a newline character, so the line count would be lower than the displayed as wc -l has no newline to count for it. 
+#1 
+wc -l ../data/fasta/*.fasta
 
-#2 tail -n +2 e_coli.fasta
-#The first line of the file is the FASTA header, beginning with >, so starting at line 2 exclueds it and displayes only the sequence lines; tail -n +2 means from line 2 through to the end of the file. 
+# wc -l counts the number of newline (\n) characters in each FASTA file. The wildcard *.fasta selects all three FASTA files in the directory.
+# Since the two numbered FASTA files do not have a newline character at the end of their final lines, their reported counts are lower than the number of displayed lines. 
+# Therefore, wc -l counts newline-terminated lines rather than necessarily counting all visually displayed lines. 
 
-#3 tail -n +2 e_coli.fasta | tr -d '\n' | wc -c
-#The comman caluculates the total length of the E.coli DNE sequence within the FASTA file. 
-#tail -n +2 removes the first line containin the FASRA header, tr -d '\n' removes the line breaks, and wc -c counts all remaining characters. This includes the ambiguous nucleotides symbols such as N, R, Y, M and W and gives the total sequence length.
+#2 
+tail -n +2 ../data/fasta/e_coli.fasta
 
-#4 tail -n +2 e_coli.fasta | tr -d '\n' | grep -o 'ATGC' | wc -l
-#tail -n +2 removes the FASTA header. 
-#tr -d '\n' joins the sequence lines together so matches across line brewaks are counted. 
-#grep -o 'ATGC' outputs each occurrences of ATGC separately.
-#Then wc -l counts the occurrences.
+# tail -n +2 displays the content of e_cli.fasta starting from line 2 until the end of the file. 
+# The first line contains the FASTA header, beginning with >, so starting from line 2 excluded the header and displays only the DNA sequence lines. 
 
-#5 tail -n +2 e_coli.fasta | tr -d '\n' | awk '{at=gsub(/[AT]/,"&",seq); gc=gsub(/[GC]/,"&",seq); print at/gc}' | bc -l
-#The command calculates the AT/GC ratio of the E.coli DNA sequence. 
-#tail -n +2 skips the FASTA header, while tr -d '\n' removes line breaks to join the sequence into one contiuous string. 
-#awk counts A and T bases using gsub(/[AT]/,"&") and G and C bases using gsub(/[GC]/,"&"). 
-#It then prints the AT/GC ratio by dividing the AT count by the GC count. Ambiguous nucleotide symbols are excluded from both counts. 
-#Finally bc -l evaluates the division using decimal arithmetic rather than integer arithmetic so it will give a more accurate decimal AT/GC ratio.
+#3 
+tail -n +2 ../data/fasta/e_coli.fasta | tr -d '\r\n' | wc -c
+
+# The command calculates the total length of the E.coli DNA squence. 
+# tail -n +2 excludes the FASTA header, tr -d '\n' removes newline characters to join the wrapped sequence lines, and wc -c counts the reamining bytes.
+
+
+#4 
+tail -n +2 ../data/fasta/e_coli.fasta | tr -d '\r\n' | grep -o 'ATGC' | wc -l
+
+# The command counts every occurrence of the literal DNA motif ATGC in the E.coli sequence. 
+# tail -n +2 excludes the FASTA header, while tr -d '\n' joins the wrapped sequence lines so that motifs spanning line boundaries can be detected.
+# grep -o 'ATGC' outputs each occurrence on a separate line, and wc -l counts the total number of matches. The ambiguous ncleotide symbols are retained to avoid creating artifical motif matches. 
+
+#5 
+tail -n +2 ../data/fasta/e_coli.fasta | tr -d '\n' | awk '{at=gsub(/[AT]/,"&"); gc=gsub(/[GC]/,"&"); if(gc>0) printf "%.10f\n",at/gc; else print "undefined"}'
+
+# The command calculates the AT/GC ratio of the E.coli DNA sequence. tail -n +2 excludeds the FASTA header, while tr -d '\n' joins the sequence lines.
+# awk uses gsub(/[AT]/,"&") to counte A and T bases and gsub(/[GC]/,"&") to count G and C bases in the current input record ($0). 
+# The ratio is calculated by dividing the AT count by the GC count and printed to ten decimal places using printf.
+# Ambiguous nucleotide symbols are excluded from both counts.
