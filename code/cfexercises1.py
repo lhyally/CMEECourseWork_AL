@@ -26,7 +26,7 @@ def foo_5(x): # a recursive function that calculates the factorial of x
     if x == 1:
         return 1
     return x * foo_5(x - 1)
-     
+
 def foo_6(x): # Calculate the factorial of x in a different way; no if statement involved
     facto = 1
     while x >= 1:

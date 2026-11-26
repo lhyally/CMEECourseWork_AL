@@ -53,7 +53,7 @@ hello_5(12)
 def hello_6(x, y):
     while x: # while x is True
         print("hello! " + str(y))
-        y += 1 # increment y by 1 
+        y += 1 # increment y by 1
         if y == 6:
             break
     print(' ')

@@ -1557,8 +1557,8 @@ The biological and ecological datasets used in the assessed practicals were supp
 
 **Hiu Yan Lau (Ally)**
 
-MRes Ecology, Evolution and Conservation  
+MRes Ecology, Evolution and Conservation
 Imperial College London
 
-CMEE Bootcamp Coursework Portfolio  
+CMEE Bootcamp Coursework Portfolio
 Academic Year 2026–2027
