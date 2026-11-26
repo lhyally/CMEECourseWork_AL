@@ -1,4 +1,20 @@
-*~
-*.tmp
-.venv
+# macOS
 .DS_Store
+
+# R
+.RData
+.Rhistory
+
+# Python
+__pycache__/
+*.pyc
+
+# Temporary files
+*.tmp
+
+# Generated results
+/results/*
+!/results/.gitkeep
+
+# Scratch work
+/sandbox/
