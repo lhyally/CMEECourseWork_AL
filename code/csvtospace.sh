@@ -16,20 +16,20 @@ if [ ! -f "$input" ] || [ ! -r "$input" ]; then
 fi
 
 # Create results directory if necessary
-mkdir -p ../results || {
+mkdir -p results || {
     echo "Error: Could not create results directory." >&2
     exit 1
 }
 
 # Set the output filename
 filename=$(basename "$input")
-output="../results/$filename.txt"
+output="results/$filename.txt"
 
 echo "Creating a space delimited version of $input ..."
 
 # Replace commas with spaces, preserving repeated delimiters
 if tr ',' ' ' < "$input" > "$output"; then
-    echo "Done!"
+    echo "Done: $output"
 else
     echo "Error: Conversion failed." >&2
     exit 1
